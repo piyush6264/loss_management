@@ -1,8 +1,6 @@
-from datetime import date, datetime, time
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import select, desc
+from sqlalchemy import select, desc, func
 from app.database import get_db
 from app.models import Traceability
 from app.schemas import ReplaceRequest, TraceabilityResponse
@@ -41,47 +39,14 @@ async def list_rework(
 
 
 # --------------------------------------------------
-# GET REWORK BETWEEN DATES (ASCENDING)
-# --------------------------------------------------
-
-@router.get("/date-range", response_model=list[TraceabilityResponse])
-async def list_rework_by_date_range(
-    from_date: date = Query(...),
-    to_date: date = Query(...),
-    db: Session = Depends(get_db)
-):
-
-    if from_date > to_date:
-        raise HTTPException(400, "from_date cannot be greater than to_date")
-
-    start = datetime.combine(from_date, time.min)
-    end = datetime.combine(to_date, time.max)
-
-    query = (
-        select(Traceability)
-        .where(
-            Traceability.is_replaced.is_(True),
-            Traceability.date_ >= start,
-            Traceability.date_ <= end
-        )
-        .order_by(
-            Traceability.date_.asc(),
-            Traceability.time_.asc(),
-            Traceability.id.asc()
-        )
-    )
-
-    return list(db.scalars(query))
-
-
-# --------------------------------------------------
 # REPLACE THROTTLE BODY
 # --------------------------------------------------
 
 @router.post("/replace")
 async def replace_throttle(payload: ReplaceRequest, db: Session = Depends(get_db)):
-    engine_qr = payload.engine_qr.strip()
-    new_qr = payload.new_throttle_qr.strip()
+    # QR codes are case-insensitive, so store and compare them in uppercase.
+    engine_qr = payload.engine_qr.strip().upper()
+    new_qr = payload.new_throttle_qr.strip().upper()
 
     if len(engine_qr) != 11:
         raise HTTPException(400, "Engine QR must contain exactly 11 characters.")
@@ -93,7 +58,7 @@ async def replace_throttle(payload: ReplaceRequest, db: Session = Depends(get_db
     record = db.scalar(
         select(Traceability)
         .where(
-            Traceability.engine_qr == engine_qr,
+            func.upper(Traceability.engine_qr) == engine_qr,
             Traceability.throttle_qr.isnot(None)
         )
         .order_by(desc(Traceability.id))
@@ -101,12 +66,12 @@ async def replace_throttle(payload: ReplaceRequest, db: Session = Depends(get_db
     )
     if not record:
         raise HTTPException(404, "Engine genealogy record not found.")
-    if record.throttle_qr == new_qr:
+    if (record.throttle_qr or "").strip().upper() == new_qr:
         raise HTTPException(400, "This Throttle Body is already linked.")
 
     used = db.scalar(
         select(Traceability).where(
-            Traceability.throttle_qr == new_qr,
+            func.upper(Traceability.throttle_qr) == new_qr,
             Traceability.id != record.id
         )
     )

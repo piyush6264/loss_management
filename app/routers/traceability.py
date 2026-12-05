@@ -2,7 +2,7 @@ from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import select, desc
+from sqlalchemy import select, desc, func
 from app.database import get_db
 from app.models import Traceability
 from app.schemas import TraceabilityResponse
@@ -12,26 +12,13 @@ router = APIRouter(prefix="/api/traceability", tags=["Traceability"])
 
 
 async def get_shift_records(
-    db: Session,
-    record_date: date,
-    shift: str
-):
+    db: Session,record_date: date,shift: str):
     start = datetime.combine(record_date, time.min)
     end = datetime.combine(record_date, time.max)
 
-    return list(
-        db.scalars(
-            select(Traceability)
-            .where(
-                Traceability.shift == shift,
-                Traceability.date_ >= start,
-                Traceability.date_ <= end
-            )
-            .order_by(
-                Traceability.time_.asc(),
-                Traceability.id.asc()
-            )
-        )
+    return list(db.scalars(select(Traceability)
+            .where(Traceability.shift == shift, Traceability.date_ >= start,Traceability.date_ <= end )
+            .order_by(Traceability.time_.asc(),Traceability.id.asc()))
     )
 
 
@@ -55,7 +42,39 @@ async def list_records(
         query = query.where(Traceability.station_name == station_name)
     if shift:
         query = query.where(Traceability.shift == shift)
+
     return list(db.scalars(query.order_by(desc(Traceability.id)).limit(limit)))
+
+
+@router.get("/date-range", response_model=list[TraceabilityResponse])
+async def list_records_by_date_range(
+    from_date: date = Query(...),
+    to_date: date = Query(...),
+        is_replaced: bool | None = Query(None),
+
+        db: Session = Depends(get_db)
+):
+    if from_date > to_date:
+        raise HTTPException(400, "from_date cannot be greater than to_date")
+
+    start = datetime.combine(from_date, time.min)
+    end = datetime.combine(to_date, time.max)
+
+    query = (
+        select(Traceability)
+        .where(
+            Traceability.date_ >= start,
+            Traceability.date_ <= end
+        )
+        .order_by(
+            Traceability.date_.asc(),
+            Traceability.time_.asc(),
+            Traceability.id.asc()
+        )
+    )
+    if is_replaced is not None:
+        query = query.where(Traceability.is_replaced.is_(is_replaced))
+    return list(db.scalars(query))
 
 
 @router.get("/shift-data")
@@ -108,7 +127,7 @@ async def get_shift_data(
 async def get_record(engine_qr: str, db: Session = Depends(get_db)):
     record = db.scalar(
         select(Traceability)
-        .where(Traceability.engine_qr == engine_qr)
+        .where(func.upper(Traceability.engine_qr) == engine_qr.strip().upper())
         .order_by(desc(Traceability.id))
         .limit(1)
     )

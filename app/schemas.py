@@ -84,6 +84,7 @@ class ScanRequest(BaseModel):
     line: str
     station_name: str
     operator_name: Optional[str] = None
+    is_replaced: bool = False
 
 
 class ClearScanRequest(BaseModel):
