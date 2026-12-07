@@ -131,7 +131,7 @@ async def scan_qr( payload: ScanRequest, db: Session = Depends(get_db)):
             )
         )
 
-        if assembled_record:
+        if assembled_record and not payload.is_replaced:
             message = ("This Engine QR has already been assembled. Duplicate Engine QR is not allowed.")
             save_log(db, payload, shift,"DUPLICATE_ENGINE_QR",qr, date_=date_, time_s=time_s)
             db.commit()
@@ -247,7 +247,7 @@ async def scan_qr( payload: ScanRequest, db: Session = Depends(get_db)):
 
     used_child = db.scalar(select(Traceability).where( func.upper(Traceability.throttle_qr) == qr ))
 
-    if used_child:
+    if used_child and not payload.is_replaced:
         message = "This Throttle Body QR is already linked to an Engine."
         save_log(db, payload, shift,"THROTTLE_ALREADY_USED",active_engine,date_=date_, time_s=time_s)
         db.commit()

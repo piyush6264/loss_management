@@ -81,6 +81,8 @@ async def list_records_by_date_range(
 async def get_shift_data(
     record_date: date = Query(..., alias="date"),
     shift: str = Query(...),
+    line: str | None = None,
+    station_name: str | None = None,
     db: Session = Depends(get_db)
 ):
     shift = shift.strip().upper()
@@ -100,6 +102,14 @@ async def get_shift_data(
 
     current_records = await get_shift_records(db, record_date, shift)
     previous_records = await get_shift_records(db, previous_date, previous_shift)
+    # Apply filters to both shifts
+    if line:
+        current_records = [r for r in current_records if r.line == line]
+        previous_records = [r for r in previous_records if r.line == line]
+
+    if station_name:
+        current_records = [r for r in current_records if r.station_name == station_name]
+        previous_records = [r for r in previous_records if r.station_name == station_name]
 
     return {
         "date": record_date,
@@ -123,14 +133,15 @@ async def get_shift_data(
     }
 
 
-@router.get("/{engine_qr}", response_model=TraceabilityResponse)
+@router.get("/{engine_qr}", response_model=list[TraceabilityResponse])
 async def get_record(engine_qr: str, db: Session = Depends(get_db)):
-    record = db.scalar(
+    records = db.scalars(
         select(Traceability)
         .where(func.upper(Traceability.engine_qr) == engine_qr.strip().upper())
         .order_by(desc(Traceability.id))
-        .limit(1)
-    )
-    if not record:
+    ).all()
+
+    if not records:
         raise HTTPException(404, "Traceability record not found.")
-    return record
+
+    return records

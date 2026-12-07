@@ -112,7 +112,7 @@ class TraceabilityBase(BaseModel):
 
 class TraceabilityResponse(TraceabilityBase):
     id: int
-    uuid: str
+    # uuid: str
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -134,7 +134,7 @@ class ScanLogBase(BaseModel):
 
 class ScanLogResponse(ScanLogBase):
     id: int
-    uuid: str
+    # uuid: str
 
     model_config = ConfigDict(from_attributes=True)
 
