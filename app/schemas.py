@@ -99,10 +99,11 @@ class ClearScanRequest(BaseModel):
 
 class TraceabilityBase(BaseModel):
     shift: str
-    date_: Optional[datetime] = None
+    date_: Optional[date] = None
     time_: Optional[datetime] = None
     engine_qr: str
     throttle_qr: Optional[str] = None
+    throttle_scan_time: Optional[datetime] = None
     line: str
     station_name: str
     operator_name: str
@@ -123,7 +124,7 @@ class TraceabilityResponse(TraceabilityBase):
 
 class ScanLogBase(BaseModel):
     shift: str
-    date_: Optional[datetime] = None
+    date_: Optional[date] = None
     time_: Optional[datetime] = None
     line: str
     station_name: str

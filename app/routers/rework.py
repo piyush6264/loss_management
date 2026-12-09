@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import select, desc, func
@@ -87,6 +89,7 @@ async def replace_throttle(payload: ReplaceRequest, db: Session = Depends(get_db
     record.station_name = payload.station_name
     record.shift = shift
     record.operator_name = payload.operator_name or record.operator_name or "Unknown"
+    record.throttle_scan_time = datetime.utcnow() + timedelta(hours=5, minutes=30)
 
     db.commit()
     return {

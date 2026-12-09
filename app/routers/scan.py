@@ -1,7 +1,6 @@
 import uuid
-import pytz
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import select, desc, func
@@ -18,19 +17,18 @@ from app.routers.shift import (
 router = APIRouter(prefix="/api", tags=["Scanning"])
 
 ENGINE_PENDING_STATUS = "ENGINE_SCANNED"
-ENGINE_PAIRED_STATUS = "PAIRED"
 ENGINE_CLEARED_STATUS = "CLEARED"
 
 
 # --------------------------------------------------
 # GET IST DATE, TIME AND CURRENT SHIFT
 # --------------------------------------------------
-
-async def get_scan_datetime(db: Session):
+@router.get("/get_scan_datetime")
+async def get_scan_datetime(db: Session = Depends(get_db)):
 
     shift_data = await fetch_shift_data(db)
     shift = await get_shift_(db)
-    time_s = datetime.now(pytz.timezone('Asia/Kolkata'))
+    time_s = datetime.utcnow() + timedelta(hours=5, minutes=30)
     production_date = await calculate_adjusted_date(shift_data["shift_a_start"],time_s )
     # Model date_ is DateTime, so store production date at midnight.
     date_ = datetime.combine(production_date,datetime.min.time() )
@@ -191,6 +189,7 @@ async def scan_qr( payload: ScanRequest, db: Session = Depends(get_db)):
             time_=time_s,
             engine_qr=qr,
             throttle_qr=None,
+            throttle_scan_time=None,
             line=payload.line,
             station_name=payload.station_name,
             operator_name=payload.operator_name or "Unknown",
@@ -247,7 +246,8 @@ async def scan_qr( payload: ScanRequest, db: Session = Depends(get_db)):
 
     used_child = db.scalar(select(Traceability).where( func.upper(Traceability.throttle_qr) == qr ))
 
-    if used_child and not payload.is_replaced:
+    # if used_child and not payload.is_replaced:
+    if used_child:
         message = "This Throttle Body QR is already linked to an Engine."
         save_log(db, payload, shift,"THROTTLE_ALREADY_USED",active_engine,date_=date_, time_s=time_s)
         db.commit()
@@ -259,17 +259,14 @@ async def scan_qr( payload: ScanRequest, db: Session = Depends(get_db)):
         }
 
     # --------------------------------------------------
-    # STORE THE ACCEPTED THROTTLE BODY SCAN
+    # COMPLETE THE EXISTING ENGINE ROW WITH THE THROTTLE BODY
+    # time_ is the Engine scan time, throttle_scan_time is the Throttle scan time.
     # --------------------------------------------------
 
-    db.add(Traceability( uuid=str(uuid.uuid4()),shift=shift,date_=date_,time_=time_s,engine_qr=active_engine,
-        throttle_qr=qr, line=payload.line, station_name=payload.station_name,operator_name=payload.operator_name or "Unknown",
-        status="PASS",is_replaced=payload.is_replaced ))
-
-    # Mark the pending Engine row as paired so it is no longer active.
-
-    if active_record:
-        active_record.status = ENGINE_PAIRED_STATUS
+    active_record.throttle_qr = qr
+    active_record.throttle_scan_time = time_s
+    active_record.status = "PASS"
+    active_record.is_replaced = payload.is_replaced
 
     db.commit()
 
@@ -286,13 +283,9 @@ async def scan_qr( payload: ScanRequest, db: Session = Depends(get_db)):
     }
 
 
-# --------------------------------------------------
-# CLEAR ACTIVE ENGINE SCAN
-# --------------------------------------------------
-
 @router.post("/scan/clear")
-async def clear_scan( payload: ClearScanRequest, db: Session = Depends(get_db)):
-    active_record = await get_active_engine_record(db,payload.line, payload.station_name)
+async def clear_scan(payload: ClearScanRequest, db: Session = Depends(get_db)):
+    active_record = await get_active_engine_record(db, payload.line, payload.station_name)
 
     if not active_record:
         return {
@@ -300,10 +293,35 @@ async def clear_scan( payload: ClearScanRequest, db: Session = Depends(get_db)):
             "message": "No active Engine scan found at this line/station."
         }
 
-    active_record.status = ENGINE_CLEARED_STATUS
-    db.commit()
+    try:
+        shift, date_, time_s = await get_scan_datetime(db)
 
-    return {
-        "status": "PASS",
-        "message": "Active scan cleared. Scan a new Engine QR."
-    }
+        engine_qr = active_record.engine_qr
+        record_id = active_record.id
+
+        # Explicitly update Traceability table
+        db.query(Traceability).filter( Traceability.id == record_id).update(
+            {
+                Traceability.status: ENGINE_CLEARED_STATUS
+            },
+            synchronize_session=False
+        )
+
+        # Store clear event in scan_logs
+        save_log( db,payload, shift,"ENGINE_CLEARED",engine_qr, date_=date_, time_s=time_s)
+        db.commit()
+
+        # Verify database update
+        updated_record = db.query(Traceability).filter( Traceability.id == record_id).first()
+
+        return {
+            "status": "PASS",
+            "message": "Engine scan cleared successfully.",
+            "engine_qr": engine_qr,
+            "traceability_id": record_id,
+            "current_status": updated_record.status
+        }
+
+    except Exception:
+        db.rollback()
+        raise

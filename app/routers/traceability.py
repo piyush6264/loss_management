@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, desc, func
 from app.database import get_db
 from app.models import Traceability
-from app.schemas import TraceabilityResponse
+from app.schemas import TraceabilityResponse,ShiftEnum
 from app.routers.scan import get_active_latest_engine
 
 router = APIRouter(prefix="/api/traceability", tags=["Traceability"])
@@ -32,48 +32,111 @@ async def list_records(
     limit: int = Query(100, ge=1, le=1000),
     line: str | None = None,
     station_name: str | None = None,
-    shift: str | None = None,
-    db: Session = Depends(get_db)
+    shift: ShiftEnum | None = None,
+    is_replaced: bool | None = None,
+        db: Session = Depends(get_db)
 ):
     query = select(Traceability)
     if line:
         query = query.where(Traceability.line == line)
     if station_name:
         query = query.where(Traceability.station_name == station_name)
-    if shift:
-        query = query.where(Traceability.shift == shift)
+    # Shift filter
+    if shift is not None and shift != ShiftEnum.ALL_SHIFT:
+        query = query.where(
+            func.upper(Traceability.shift) == shift.value.upper()
+        )
+    # Is Replaced filter
+    if is_replaced is not None:
+        query = query.where(
+            Traceability.is_replaced.is_(is_replaced)
+        )
 
     return list(db.scalars(query.order_by(desc(Traceability.id)).limit(limit)))
 
+#
+# @router.get("/date-range", response_model=list[TraceabilityResponse])
+# async def list_records_by_date_range(
+#     from_date: date = Query(...),
+#     to_date: date = Query(...),
+#     is_replaced: bool | None = None,
+#     db: Session = Depends(get_db)
+# ):
+#     if from_date > to_date:
+#         raise HTTPException(400, "from_date cannot be greater than to_date")
+#
+#     start = datetime.combine(from_date, time.min)
+#     end = datetime.combine(to_date, time.max)
+#
+#     query = (
+#         select(Traceability)
+#         .where(
+#             Traceability.date_ >= start,
+#             Traceability.date_ <= end
+#         )
+#         .order_by(
+#             Traceability.date_.asc(),
+#             Traceability.time_.asc(),
+#             Traceability.id.asc()
+#         )
+#     )
+#     if is_replaced is not None:
+#         query = query.where(Traceability.is_replaced.is_(is_replaced))
+#     return list(db.scalars(query))
 
 @router.get("/date-range", response_model=list[TraceabilityResponse])
 async def list_records_by_date_range(
     from_date: date = Query(...),
     to_date: date = Query(...),
-        is_replaced: bool | None = Query(None),
-
-        db: Session = Depends(get_db)
+    is_replaced: bool | None = None,
+    shift: ShiftEnum | None = None,
+    line: str | None = None,
+    station_name: str | None = None,
+    page: int = Query(1, ge=1),
+    size: int = Query(10, ge=1),
+    db: Session = Depends(get_db)
 ):
     if from_date > to_date:
-        raise HTTPException(400, "from_date cannot be greater than to_date")
-
-    start = datetime.combine(from_date, time.min)
-    end = datetime.combine(to_date, time.max)
-
-    query = (
-        select(Traceability)
-        .where(
-            Traceability.date_ >= start,
-            Traceability.date_ <= end
+        raise HTTPException(
+            status_code=400,
+            detail="from_date cannot be greater than to_date"
         )
-        .order_by(
-            Traceability.date_.asc(),
-            Traceability.time_.asc(),
-            Traceability.id.asc()
-        )
+
+    query = select(Traceability).where(
+        Traceability.date_.between(from_date, to_date)
     )
+
+    # Is Replaced filter
     if is_replaced is not None:
-        query = query.where(Traceability.is_replaced.is_(is_replaced))
+        query = query.where(
+            Traceability.is_replaced.is_(is_replaced)
+        )
+
+    # Shift filter
+    if shift is not None and shift != ShiftEnum.ALL_SHIFT:
+        query = query.where(
+            func.upper(Traceability.shift) == shift.value.upper()
+        )
+
+    # Line filter
+    if line:
+        query = query.where(
+            func.upper(Traceability.line) == line.strip().upper()
+        )
+
+    # Station filter
+    if station_name:
+        query = query.where(
+            func.upper(Traceability.station_name) == station_name.strip().upper()
+        )
+
+    # Ordering and pagination
+    query = query.order_by(
+        Traceability.date_.asc(),
+        Traceability.time_.asc(),
+        Traceability.id.asc()
+    ).offset((page - 1) * size).limit(size)
+
     return list(db.scalars(query))
 
 

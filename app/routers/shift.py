@@ -1,4 +1,6 @@
 from datetime import datetime, date, timedelta, time
+
+import pytz
 from fastapi import Depends
 import logging
 from sqlalchemy.orm import Session
@@ -309,25 +311,26 @@ async def fetch_shift_data(db: Session):
     finally:
         db.close()  # Close DB session if you're manually managing it
 
+@router.get("/get_shift_")
 async def get_shift_(db: Session = Depends(get_db)):
-    """Determine the current shift based on API response and time comparison."""
-    date_ = datetime.now().date()
+    """Determine current shift using IST."""
+    ist = pytz.timezone("Asia/Kolkata")
+    now = datetime.now(ist).time()
 
     shift_data = await get_shift_details_data_(db)
-    if not shift_data:
-        log.error("Failed to fetch shift details")
+
+    if not shift_data or "message" in shift_data:
         raise HTTPException(status_code=404, detail="Shift details not found")
 
     SHIFT_TIMES = {
-        'A': (time.fromisoformat(shift_data.get("shift_a_start", "00:00:00")),
-              time.fromisoformat(shift_data.get("shift_a_end", "23:59:59"))),
-        'B': (time.fromisoformat(shift_data.get("shift_b_start", "00:00:00")),
-              time.fromisoformat(shift_data.get("shift_b_end", "23:59:59"))),
-        'C': (time.fromisoformat(shift_data.get("shift_c_start", "00:00:00")),
-              time.fromisoformat(shift_data.get("shift_c_end", "23:59:59")))
+        'A': (time.fromisoformat(shift_data.get("shift_a_start", "06:00:00")),
+              time.fromisoformat(shift_data.get("shift_a_end", "14:00:00"))),
+        'B': (time.fromisoformat(shift_data.get("shift_b_start", "14:00:00")),
+              time.fromisoformat(shift_data.get("shift_b_end", "23:00:00"))),
+        'C': (time.fromisoformat(shift_data.get("shift_c_start", "23:00:00")),
+              time.fromisoformat(shift_data.get("shift_c_end", "06:00:00")))
     }
 
-    now = datetime.now().time()
     for shift, (start, end) in SHIFT_TIMES.items():
         if start <= end:
             if start <= now < end:
@@ -337,4 +340,3 @@ async def get_shift_(db: Session = Depends(get_db)):
                 return shift
 
     raise HTTPException(status_code=404, detail="Current time does not fall into any defined shift")
-
