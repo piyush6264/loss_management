@@ -131,11 +131,7 @@ async def list_records_by_date_range(
         )
 
     # Ordering and pagination
-    query = query.order_by(
-        Traceability.date_.asc(),
-        Traceability.time_.asc(),
-        Traceability.id.asc()
-    ).offset((page - 1) * size).limit(size)
+    query = query.order_by(Traceability.id.desc()).offset((page - 1) * size).limit(size)
 
     return list(db.scalars(query))
 

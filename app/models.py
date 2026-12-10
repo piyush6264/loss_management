@@ -57,6 +57,7 @@ class ScanLog(Base):
     station_name = Column(String(255), nullable=False)
     operator_name = Column(String(255), nullable=False)
     engine_qr = Column(String(255), nullable=False)
+    throttle_qr = Column(String(255), nullable=True)
     event_type = Column(String(255), nullable=False)
 
 

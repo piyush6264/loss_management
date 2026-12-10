@@ -130,6 +130,7 @@ class ScanLogBase(BaseModel):
     station_name: str
     operator_name: str
     engine_qr: str
+    throttle_qr: Optional[str] = None
     event_type: str
 
 

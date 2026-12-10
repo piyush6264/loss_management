@@ -94,9 +94,7 @@ async def get_scan_logs_by_date_range(
 
     # Ordering and pagination
     query = query.order_by(
-        ScanLog.date_.asc(),
-        ScanLog.time_.asc(),
-        ScanLog.id.asc()
+        ScanLog.id.desc()
     ).offset((page - 1) * size).limit(size)
 
     return list(db.scalars(query))
